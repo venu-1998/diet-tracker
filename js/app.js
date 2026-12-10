@@ -1,4 +1,4 @@
-import { FOODS, DEFAULT_PANTRY, CATEGORIES } from './foods.js';
+import { FOODS, DEFAULT_PANTRY, CATEGORIES, QA_TABS, finalize, OLD_UNIT_G } from './foods.js?v=2';
 import {
   NUTRIENTS, ACTIVITY, GOALS, ageOf, bmi, bmiLabel, energy, targets, nutrientsFor, sumItems, analyse,
 } from './nutrition.js';
@@ -8,12 +8,36 @@ import { lineChart, barChart } from './charts.js';
 // ---------- storage (stays in this browser only) ----------
 const KEY = 'diet-tracker.v1';
 const blank = () => ({
-  version: 1, profile: null, pantry: DEFAULT_PANTRY.slice(), customFoods: [],
+  version: 2, profile: null, pantry: DEFAULT_PANTRY.slice(), customFoods: [],
   log: {}, weights: [], sleep: [], plan: { mode: null, seed: 1, kcal: null, protein: null },
 });
 let state = load();
 function load() {
-  try { return { ...blank(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return blank(); }
+  let s;
+  try { s = { ...blank(), version: 1, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return blank(); }
+  return migrate(s);
+}
+// Version 2 changed some serving sizes (e.g. curd bowl 200 g → cup 150 g).
+// Rescale old entries so the grams eaten stay the same.
+function migrate(s) {
+  if ((s.version || 1) < 2) {
+    const byId = Object.fromEntries(FOODS.map(f => [f.id, f]));
+    for (const list of Object.values(s.log || {})) {
+      for (const it of list) {
+        const old = OLD_UNIT_G[it.foodId];
+        if (old && byId[it.foodId]) it.qty = Math.round(it.qty * old / byId[it.foodId].unitG * 100) / 100;
+      }
+    }
+    s.version = 2;
+  }
+  s.customFoods = (s.customFoods || []).map(normCustom);
+  return s;
+}
+function normCustom(f) {
+  const CAT_TO_QA = { protein: 'protein', carb: 'rice', curry: 'curry', veg: 'curry', fruit: 'fruit', seed: 'fruit', snack: 'fruit', drink: 'drink', fat: 'addon', extra: 'addon' };
+  if (!f.one) { f.one = f.unit || 'serving'; f.many = f.one; }
+  f.qa = [CAT_TO_QA[f.cat] || 'addon'];
+  return finalize(f);
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
 
@@ -33,10 +57,19 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 const allFoods = () => FOODS.concat(state.customFoods);
 const foodById = id => allFoods().find(f => f.id === id);
-const qtyText = (f, q) => `${+q.toFixed(2)} × ${f.unit}`;
+// 1.5 → "1½", 0.5 → "½"
+const frac = q => {
+  const w = Math.floor(q + 1e-9), r = Math.round((q - w) * 100) / 100;
+  const sym = { 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' }[r];
+  if (sym === undefined) return String(+q.toFixed(2));
+  return (w || !sym ? String(w) : '') + sym;
+};
+const amountText = (f, q) => `${frac(q)} ${q > 1 ? f.many : f.one}`;
+const weightText = (f, q) => { const w = f.unitG * q; return `${(w < 10 ? r1(w) : r0(w)).toLocaleString()} ${f.liquid && !f.solidWeight ? 'ml' : 'g'}`; };
+const qtyText = (f, q) => `${amountText(f, q)} · ${weightText(f, q)}`;
 
 const MEALS = ['Meal', 'Breakfast', 'Lunch', 'Snack', 'Dinner', 'Drink'];
-const ui = { logDate: today(), nutrRange: '7', weightRange: '90', editLocked: false };
+const ui = { logDate: today(), nutrRange: '7', weightRange: '90', editLocked: false, qaTab: 'recent', qaQuery: '', qa: null };
 
 function latestWeight() {
   const w = state.weights.slice().sort((a, b) => a.date.localeCompare(b.date));
@@ -183,7 +216,8 @@ function log() {
   const t = dayTotals(d);
   const en = energyNow();
   const groups = MEALS.map(m => [m, items.filter(i => i.meal === m)]).filter(([, l]) => l.length);
-  const pantryFoods = state.pantry.map(foodById).filter(Boolean);
+  const tabs = qaTabs();
+  if (!tabs.some(([k]) => k === ui.qaTab)) ui.qaTab = tabs[0][0];
   return `
     <div class="datebar">
       <button class="btn icon" data-act="day" data-n="-1" aria-label="Previous day">‹</button>
@@ -199,29 +233,20 @@ function log() {
       <div><span class="tile-lbl">Fibre</span><strong>${r0(t.fiber)} g</strong></div>
     </section>
     <div class="grid2 log-grid">
-      <section class="card">
-        <h2>Add food</h2>
-        <form id="add-form" autocomplete="off">
-          <label class="field"><span>Food</span>
-            <input type="search" id="food-q" placeholder="Search: egg, rice, dal…" aria-autocomplete="list" aria-controls="food-results">
-          </label>
-          <input type="hidden" id="food-id">
-          <ul id="food-results" class="results" role="listbox"></ul>
-          <div class="row">
-            <label class="field"><span>Quantity <em id="unit-lbl" class="muted"></em></span><input type="number" id="food-qty" value="1" min="0.25" step="0.25" required></label>
-            <label class="field"><span>Meal</span><select id="food-meal">${MEALS.map(m => `<option>${m}</option>`).join('')}</select></label>
-          </div>
-          <p id="add-preview" class="muted"></p>
-          <button class="btn primary" type="submit">Add</button>
-        </form>
-        <p class="lbl">Quick add from your list</p>
-        <div class="chips">${pantryFoods.map(f => `<button class="pill" data-act="pick" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>
+      <section class="card qa-card">
+        <h2>Quick add</h2>
+        <input type="search" id="qa-q" class="qa-search" placeholder="Search all foods: idli, biryani, lassi…" value="${esc(ui.qaQuery || '')}" autocomplete="off" aria-label="Search foods">
+        <div class="qa-tabs" role="tablist" aria-label="Food sections" ${ui.qaQuery ? 'hidden' : ''}>
+          ${tabs.map(([k, l]) => `<button type="button" role="tab" class="qa-tab ${k === ui.qaTab ? 'on' : ''}" aria-selected="${k === ui.qaTab}" data-act="qa-tab" data-k="${k}">${l}</button>`).join('')}
+        </div>
+        <div class="qa-grid" id="qa-grid">${qaGridHTML()}</div>
+        <p class="muted small">Tap a food, pick how much, and it's added to ${d === today() ? 'today' : niceDate(d)}.</p>
         <details class="custom">
           <summary>Food not in the list? Add your own</summary>
           <form id="custom-form">
             <label class="field"><span>Name</span><input id="cf-name" required maxlength="60"></label>
             <div class="row">
-              <label class="field"><span>Serving name</span><input id="cf-unit" placeholder="e.g. plate, bowl, piece" required maxlength="30"></label>
+              <label class="field"><span>Serving name</span><input id="cf-unit" placeholder="e.g. plate, cup, piece" required maxlength="30"></label>
               <label class="field"><span>Grams or ml per serving</span><input type="number" id="cf-g" value="100" min="1" required></label>
             </div>
             <p class="lbl">Per serving</p>
@@ -256,57 +281,153 @@ function log() {
           }).join('')}</ul>`).join('') : '<p class="empty">Nothing logged for this day yet.</p>'}
       </section>
     </div>
-    ${items.length ? `<details class="card"><summary><h2 class="inline-h">Vitamins & minerals for this day</h2></summary>${analysisHTML(t)}</details>` : ''}`;
+    ${items.length ? `<details class="card"><summary><h2 class="inline-h">Vitamins & minerals for this day</h2></summary>${analysisHTML(t)}</details>` : ''}
+    <dialog id="qa-dlg" class="sheet" aria-labelledby="qd-name">
+      <form id="qa-form" method="dialog">
+        <header class="sheet-head">
+          <div><h3 id="qd-name"></h3><p class="muted small" id="qd-serving"></p></div>
+          <button type="button" class="btn icon small" data-act="qa-close" aria-label="Close">✕</button>
+        </header>
+        <p class="lbl">How much?</p>
+        <div class="qty-chips" id="qd-chips" role="group" aria-label="Common amounts"></div>
+        <div class="stepper">
+          <button type="button" class="btn icon" id="qd-minus" aria-label="Less">−</button>
+          <div class="stepper-val"><output id="qd-amt"></output><span class="muted small" id="qd-weight"></span></div>
+          <button type="button" class="btn icon" id="qd-plus" aria-label="More">+</button>
+        </div>
+        <div class="qd-macros" id="qd-macros"></div>
+        <p class="lbl">Meal</p>
+        <div class="meal-chips" role="radiogroup" aria-label="Meal">
+          ${MEALS.map(m => `<label><input type="radio" name="qd-meal" value="${m}"><span>${m}</span></label>`).join('')}
+        </div>
+        <button type="submit" class="btn primary wide" id="qd-add">Add</button>
+      </form>
+    </dialog>`;
+}
+
+// ---------- quick add ----------
+function qaTabs() {
+  const tabs = [];
+  if (recentFoods().length) tabs.push(['recent', 'Recent']);
+  tabs.push(...QA_TABS);
+  if (state.customFoods.length) tabs.push(['mine', 'My foods']);
+  return tabs;
+}
+function recentFoods() {
+  const score = {};
+  for (let i = 0; i < 21; i++) {
+    for (const it of dayItems(addDays(today(), -i))) score[it.foodId] = (score[it.foodId] || 0) + 1 + (21 - i) / 21;
+  }
+  return Object.entries(score).sort((a, b) => b[1] - a[1]).map(([id]) => foodById(id)).filter(Boolean).slice(0, 12);
+}
+function qaList() {
+  const q = (ui.qaQuery || '').trim().toLowerCase();
+  if (q) return allFoods().filter(f => f.name.toLowerCase().includes(q) || f.one.includes(q));
+  if (ui.qaTab === 'recent') return recentFoods();
+  if (ui.qaTab === 'mine') return state.customFoods;
+  return allFoods().filter(f => f.qa?.includes(ui.qaTab) && !f.custom);
+}
+function qaGridHTML() {
+  const list = qaList();
+  if (!list.length) return `<p class="empty">No foods match “${esc(ui.qaQuery)}”. Add it as your own food below.</p>`;
+  const logged = {};
+  for (const it of dayItems(ui.logDate)) logged[it.foodId] = (logged[it.foodId] || 0) + it.qty;
+  return list.map(f => {
+    const kcal = r0(nutrientsFor(f, 1).kcal);
+    const done = logged[f.id];
+    return `<button type="button" class="food-tile ${done ? 'logged' : ''}" data-act="qa-open" data-id="${f.id}">
+      <span class="ft-name">${esc(f.name)}</span>
+      <span class="ft-meta">1 ${esc(f.one)} · ${esc(weightText(f, 1))} · <strong>${kcal} kcal</strong></span>
+      ${done ? `<span class="ft-done">✓ ${esc(amountText(f, done))} added</span>` : ''}
+    </button>`;
+  }).join('');
+}
+function defaultQty(f) {
+  return f.step >= 1 && f.plan?.def ? f.plan.def : 1;
+}
+function qtyChoices(f) {
+  if (f.step < 1) return [0.5, 1, 1.5, 2, 3];
+  const d = defaultQty(f);
+  return d > 5 || f.unitG < 5 ? [3, 5, 8, 10, 15] : [1, 2, 3, 4, 5];
+}
+function openQuickAdd(id) {
+  const f = foodById(id);
+  const dlg = $('#qa-dlg');
+  if (!f || !dlg) return;
+  ui.qa = { id, qty: defaultQty(f) };
+  $('#qd-name').textContent = f.name;
+  $('#qd-serving').textContent = `1 ${f.one} = ${weightText(f, 1)} · ${r0(nutrientsFor(f, 1).kcal)} kcal`;
+  $('#qd-chips').innerHTML = qtyChoices(f).map(q => `<button type="button" class="qty-chip" data-q="${q}">${esc(amountText(f, q))}</button>`).join('');
+  const meal = f.liquid ? 'Drink'
+    : state.profile?.pattern === 'three' ? (ui.qaTab === 'breakfast' ? 'Breakfast' : guessMeal()) : 'Meal';
+  $$('input[name=qd-meal]').forEach(r => { r.checked = r.value === meal; });
+  updateQuickAdd();
+  dlg.showModal();
+}
+function updateQuickAdd() {
+  const f = foodById(ui.qa.id), q = ui.qa.qty;
+  const nn = nutrientsFor(f, q);
+  $('#qd-amt').textContent = amountText(f, q);
+  $('#qd-weight').textContent = weightText(f, q);
+  $('#qd-macros').innerHTML = [['kcal', r0(nn.kcal), ''], ['Protein', r1(nn.protein), ' g'], ['Carbs', r0(nn.carbs), ' g'], ['Fat', r0(nn.fat), ' g']]
+    .map(([l, v, u]) => `<div><strong>${v}${u}</strong><span>${l}</span></div>`).join('');
+  $$('.qty-chip').forEach(b => b.classList.toggle('on', +b.dataset.q === q));
+  $('#qd-minus').disabled = q - f.step < f.step - 1e-9;
+  $('#qd-add').textContent = `Add ${amountText(f, q)} to ${ui.logDate === today() ? 'today' : shortDate(ui.logDate)}`;
 }
 log.after = () => {
-  const q = $('#food-q'), res = $('#food-results'), idEl = $('#food-id'), qty = $('#food-qty'), meal = $('#food-meal');
-  meal.value = state.profile?.pattern === 'three' ? guessMeal() : 'Meal';
-  const pick = f => {
-    idEl.value = f.id; q.value = f.name; res.innerHTML = '';
-    $('#unit-lbl').textContent = `(× ${f.unit})`;
-    qty.step = f.plan?.step ?? 0.5; qty.min = qty.step;
-    if (f.liquid) meal.value = 'Drink';
-    else if (meal.value === 'Drink') meal.value = state.profile?.pattern === 'three' ? guessMeal() : 'Meal';
-    preview();
-    qty.focus();
-  };
-  const preview = () => {
-    const f = foodById(idEl.value);
-    $('#add-preview').textContent = f ? `${r0(nutrientsFor(f, +qty.value || 0).kcal)} kcal · ${r1(nutrientsFor(f, +qty.value || 0).protein)} g protein` : '';
-  };
-  q.addEventListener('input', () => {
-    idEl.value = '';
-    const s = q.value.trim().toLowerCase();
-    const list = s ? allFoods().filter(f => f.name.toLowerCase().includes(s)).slice(0, 8) : [];
-    res.innerHTML = list.map(f => `<li role="option"><button type="button" data-id="${f.id}">${esc(f.name)} <span class="muted">· ${esc(f.unit)}</span></button></li>`).join('');
-  });
-  res.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(foodById(b.dataset.id)); });
-  qty.addEventListener('input', preview);
   $('#log-date').addEventListener('change', e => { if (e.target.value) { ui.logDate = e.target.value; render(); } });
-  $('#add-form').addEventListener('submit', e => {
-    e.preventDefault();
-    const f = foodById(idEl.value);
-    if (!f) { q.focus(); q.setCustomValidity('Pick a food from the list'); q.reportValidity(); q.setCustomValidity(''); return; }
-    (state.log[ui.logDate] ||= []).push({ id: uid(), foodId: f.id, qty: +qty.value, meal: meal.value });
-    save(); render();
+  const search = $('#qa-q');
+  search.addEventListener('input', () => {
+    ui.qaQuery = search.value;
+    $('.qa-tabs').hidden = !!ui.qaQuery.trim();
+    $('#qa-grid').innerHTML = qaGridHTML();
   });
+  if (ui.qaRefocus) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); ui.qaRefocus = false; }
+
+  const dlg = $('#qa-dlg');
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); // tap outside closes
+  $('#qd-chips').addEventListener('click', e => {
+    const b = e.target.closest('.qty-chip'); if (!b) return;
+    ui.qa.qty = +b.dataset.q; updateQuickAdd();
+  });
+  const stepBy = n => {
+    const f = foodById(ui.qa.id);
+    ui.qa.qty = Math.max(f.step, Math.round((ui.qa.qty + n * f.step) * 100) / 100);
+    updateQuickAdd();
+  };
+  $('#qd-minus').addEventListener('click', () => stepBy(-1));
+  $('#qd-plus').addEventListener('click', () => stepBy(1));
+  $('#qa-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const f = foodById(ui.qa.id);
+    const meal = $('input[name=qd-meal]:checked')?.value || 'Meal';
+    (state.log[ui.logDate] ||= []).push({ id: uid(), foodId: f.id, qty: ui.qa.qty, meal });
+    save();
+    dlg.close();
+    ui.qaRefocus = !!ui.qaQuery;
+    render();
+    toast(`Added ${amountText(f, ui.qa.qty)} ${f.name.toLowerCase()}`);
+  });
+
   $('#custom-form').addEventListener('submit', e => {
     e.preventDefault();
     const g = +$('#cf-g').value || 100;
     const per = v => (+v || 0) / g * 100;
     const cat = $('#cf-cat').value;
-    const f = {
-      id: 'c_' + uid(), name: $('#cf-name').value.trim(), unit: $('#cf-unit').value.trim(), unitG: g, cat, diet: 'veg', custom: true,
+    const one = $('#cf-unit').value.trim().toLowerCase();
+    const f = normCustom({
+      id: 'c_' + uid(), name: $('#cf-name').value.trim(), one, many: /s$/.test(one) ? one : one + 's', unitG: g, cat, diet: 'veg', custom: true,
       liquid: cat === 'drink', meals: cat === 'drink' || cat === 'fruit' || cat === 'seed' ? ['s'] : ['l', 'd'],
       plan: { def: 1, min: 1, max: 2, step: 1 },
       per100: { kcal: per($('#cf-kcal').value), protein: per($('#cf-p').value), carbs: per($('#cf-c').value), fat: per($('#cf-f').value), fiber: per($('#cf-fi').value) },
-    };
+    });
     state.customFoods.push(f);
     state.pantry.push(f.id);
+    ui.qaTab = 'mine'; ui.qaQuery = '';
     save(); render();
-    ui.pick?.(f.id);
+    openQuickAdd(f.id);
   });
-  ui.pick = id => pick(foodById(id));
 };
 function guessMeal() {
   const h = new Date().getHours();
@@ -331,7 +452,7 @@ function plan() {
     : t.protein < protein - 5
       ? `<p class="note note-warn"><span aria-hidden="true">!</span> Protein is ${r0(t.protein)} g: above your ${en.proteinMin} g minimum, short of the ${protein} g ideal with these foods. Egg whites or whey would close the gap.</p>`
       : '';
-  const byCat = CATEGORIES.map(([k, label]) => [label, allFoods().filter(f => f.cat === k && !(f.noPlan && !f.custom))]).filter(([, l]) => l.length);
+  const byCat = QA_TABS.map(([k, label]) => [label, allFoods().filter(f => f.qa?.[0] === k && !(f.noPlan && !f.custom))]).filter(([, l]) => l.length);
   return `
     <section class="card">
       <h2>Plan a day</h2>
@@ -639,7 +760,7 @@ profile.after = () => {
       const data = JSON.parse(await file.text());
       if (typeof data !== 'object' || !data || !('log' in data)) throw new Error('bad');
       if (!confirm('Replace all data in this browser with the backup?')) return;
-      state = { ...blank(), ...data }; save(); render(); toast('Backup imported');
+      state = migrate({ ...blank(), version: 1, ...data }); save(); render(); toast('Backup imported');
     } catch { alert('That file is not a backup from this app.'); }
   });
 };
@@ -651,13 +772,19 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'day') { ui.logDate = addDays(ui.logDate, +b.dataset.n); if (ui.logDate > today()) ui.logDate = today(); render(); }
   if (a === 'day-today') { ui.logDate = today(); render(); }
-  if (a === 'pick') ui.pick?.(b.dataset.id);
+  if (a === 'qa-tab') {
+    ui.qaTab = b.dataset.k;
+    $$('.qa-tab').forEach(t => { const on = t === b; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+    $('#qa-grid').innerHTML = qaGridHTML();
+  }
+  if (a === 'qa-open') openQuickAdd(b.dataset.id);
+  if (a === 'qa-close') $('#qa-dlg')?.close();
   if (a === 'qty' || a === 'del-entry') {
     const list = state.log[ui.logDate] || [];
     const it = list.find(x => x.id === b.dataset.id);
     if (!it) return;
     if (a === 'qty') {
-      const step = foodById(it.foodId)?.plan?.step ?? 0.5;
+      const step = foodById(it.foodId)?.step ?? 0.5;
       it.qty = Math.round((it.qty + step * +b.dataset.n) * 100) / 100;
     }
     if (a === 'del-entry' || it.qty <= 0) state.log[ui.logDate] = list.filter(x => x !== it);
