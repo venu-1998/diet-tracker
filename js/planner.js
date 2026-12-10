@@ -1,6 +1,6 @@
 // Builds a day's food plan from the foods you have, aiming for a calorie
 // target, a protein target, and then filling vitamin/mineral gaps where it can.
-import { nutrientsFor, sumItems, analyse } from './nutrition.js?v=5';
+import { nutrientsFor, sumItems, analyse } from './nutrition.js?v=6';
 
 function rng(seed) {
   let a = seed >>> 0;
