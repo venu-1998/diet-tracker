@@ -1168,7 +1168,8 @@ function render() {
   const open = $('#qa-dlg');
   if (open?.open) open.close();
   $('#view').innerHTML = view();
-  view.after?.();
+  // Pages other than Profile show only a "set up your profile" card until there is a profile and a weight
+  if (name === 'profile' || (state.profile && latestWeight())) view.after?.();
   if (!state.profile && name === 'profile') $('#p-gender')?.focus();
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
