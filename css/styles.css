@@ -274,6 +274,72 @@ input[disabled], select[disabled] { opacity: .65; }
 .chart-tip strong { display: block; font-size: .95rem; font-variant-numeric: tabular-nums; }
 .chart-tip span { color: var(--ink-2); }
 
+/* ---------- quick add ---------- */
+.qa-search { margin-bottom: .6rem; }
+.qa-tabs {
+  display: flex; gap: .35rem; overflow-x: auto; padding-bottom: .4rem; margin-bottom: .5rem;
+  scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+}
+.qa-tabs[hidden] { display: none; }
+.qa-tab {
+  flex: 0 0 auto; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer;
+  padding: .4rem .85rem; border-radius: 999px; border: 1px solid var(--line); background: var(--page); color: var(--ink-2);
+}
+.qa-tab:hover { color: var(--ink); border-color: var(--brand); }
+.qa-tab.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.qa-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem;
+  max-height: 430px; overflow-y: auto; padding: 2px; margin-bottom: .5rem;
+}
+.food-tile {
+  font: inherit; text-align: left; cursor: pointer; color: var(--ink);
+  display: flex; flex-direction: column; gap: .15rem; min-height: 72px;
+  padding: .6rem .7rem; border-radius: 12px; border: 1px solid var(--line); background: var(--page);
+  transition: border-color .12s, transform .12s, background .12s;
+}
+.food-tile:hover { border-color: var(--brand); background: var(--brand-wash); }
+.food-tile:active { transform: scale(.97); }
+.food-tile.logged { border-color: color-mix(in srgb, var(--brand) 55%, transparent); }
+.ft-name { font-weight: 600; line-height: 1.25; }
+.ft-meta { font-size: .78rem; color: var(--ink-2); }
+.ft-meta strong { color: var(--ink); font-weight: 600; }
+.ft-done { font-size: .75rem; font-weight: 700; color: var(--good-ink); }
+
+dialog.sheet {
+  border: 1px solid var(--line); border-radius: 18px; padding: 1.1rem 1.2rem 1.2rem;
+  background: var(--surface); color: var(--ink); width: min(440px, calc(100vw - 2rem));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .3);
+}
+dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
+@media (max-width: 760px) {
+  dialog.sheet {
+    margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 18px 18px 0 0;
+    padding-bottom: calc(1.2rem + env(safe-area-inset-bottom));
+  }
+}
+.sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; }
+.sheet-head h3 { margin: 0 0 .15rem; font-size: 1.15rem; }
+.qty-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.qty-chip {
+  font: inherit; font-size: .9rem; cursor: pointer; padding: .45rem .8rem; border-radius: 999px;
+  border: 1px solid var(--axis); background: var(--surface); color: var(--ink);
+}
+.qty-chip.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 600; }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: .9rem 0 .6rem; }
+.stepper .btn { min-width: 48px; min-height: 48px; font-size: 1.3rem; border-radius: 14px; }
+.stepper-val { text-align: center; display: flex; flex-direction: column; }
+.stepper-val output { font-size: 1.4rem; font-weight: 700; }
+.qd-macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; background: var(--page); border-radius: 12px; padding: .6rem; text-align: center; }
+.qd-macros strong { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.qd-macros span { font-size: .75rem; color: var(--ink-2); }
+.meal-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: 1rem; }
+.meal-chips label { cursor: pointer; }
+.meal-chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.meal-chips span { display: inline-block; padding: .35rem .75rem; border-radius: 999px; border: 1px solid var(--line); font-size: .88rem; }
+.meal-chips input:checked + span { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
+.meal-chips input:focus-visible + span { outline: 2px solid var(--series); outline-offset: 2px; }
+.btn.wide { width: 100%; min-height: 48px; font-size: 1rem; }
+
 /* ---------- misc ---------- */
 .foot { color: var(--ink-2); font-size: .8rem; padding-top: 0; }
 #toast {
