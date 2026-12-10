@@ -1,13 +1,13 @@
 // Shared state, helpers and day-level maths (budgets, cheat days, exercise, weight estimate).
-import { FOODS, DEFAULT_PANTRY, finalize, OLD_UNIT_G } from './foods.js?v=5';
-import { energy, targets, sumItems } from './nutrition.js?v=5';
-import { EX_BY_ID } from './exercise.js?v=5';
+import { FOODS, DEFAULT_PANTRY, finalize, OLD_UNIT_G } from './foods.js?v=6';
+import { energy, targets, sumItems } from './nutrition.js?v=6';
+import { EX_BY_ID } from './exercise.js?v=6';
 
 // ---------- storage (stays in this browser only) ----------
 const KEY = 'diet-tracker.v1';
 export const blank = () => ({
   version: 3, profile: null, pantry: DEFAULT_PANTRY.slice(), customFoods: [],
-  log: {}, weights: [], sleep: [], exercise: [], cheat: {}, travel: null, waist: [],
+  log: {}, weights: [], sleep: [], exercise: [], cheat: {}, travel: null, waist: [], settings: {},
   plan: { mode: null, seed: 1, kcal: null, protein: null, day: 'today', items: null, sig: null, edited: false },
 });
 export let state = load();
@@ -41,6 +41,7 @@ export function migrate(s) {
   }
   for (const k of ['exercise', 'waist', 'weights', 'sleep']) s[k] ||= [];
   s.cheat ||= {};
+  s.settings ||= {};
   s.log ||= {};
   s.version = 3;
   s.customFoods = (s.customFoods || []).map(normCustom);
@@ -49,7 +50,7 @@ export function migrate(s) {
 export function normCustom(f) {
   const CAT_TO_QA = { protein: 'protein', carb: 'rice', curry: 'curry', veg: 'curry', fruit: 'fruit', seed: 'fruit', snack: 'fruit', drink: 'drink', fat: 'addon', extra: 'addon' };
   if (!f.one) { f.one = f.unit || 'serving'; f.many = f.one; }
-  f.qa = [CAT_TO_QA[f.cat] || 'addon'];
+  if (!f.qa?.length) f.qa = [CAT_TO_QA[f.cat] || 'addon'];
   return finalize(f);
 }
 export function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
@@ -90,7 +91,7 @@ export const qtyText = (f, q) => `${amountText(f, q)} · ${weightText(f, q)}`;
 
 export const ui = {
   logDate: today(), logTab: 'food', nutrRange: '7', weightRange: '90', editLocked: false,
-  qaTab: 'recent', qaQuery: '', qa: null, ex: null, pantryTab: 'breakfast', pantryQuery: '', planSlot: null,
+  qaTab: 'recent', qaQuery: '', qa: null, lk: { open: false, q: '', results: null, sel: null, busy: false }, ex: null, pantryTab: 'breakfast', pantryQuery: '', planSlot: null,
 };
 
 export function chip(st) {
