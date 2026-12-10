@@ -1,11 +1,11 @@
 // The food picker: search + section tabs + tiles, and the "how much?" sheet.
 // Used by the Log page (adds to the day), the Plan page (adds to the plan) and Home (suggestions).
-import { QA_TABS, FAMILY_OF } from './foods.js?v=5';
-import { nutrientsFor, sumItems } from './nutrition.js?v=5';
+import { QA_TABS, FAMILY_OF } from './foods.js?v=6';
+import { nutrientsFor, sumItems } from './nutrition.js?v=6';
 import {
   state, ui, $, $$, esc, addDays, today, r0, r1, allFoods, foodById, dayItems,
   amountText, weightText, rupees,
-} from './store.js?v=5';
+} from './store.js?v=6';
 
 export const MEALS = ['Meal', 'Breakfast', 'Lunch', 'Snack', 'Dinner', 'Drink'];
 
@@ -42,7 +42,7 @@ function qaList() {
       || (FAMILY_OF[f.id]?.name.toLowerCase().includes(q)));
   } else if (ui.qaTab === 'recent') foods = recentFoods();
   else if (ui.qaTab === 'mine') foods = state.customFoods;
-  else foods = allFoods().filter(f => f.qa?.includes(ui.qaTab) && !f.custom);
+  else foods = allFoods().filter(f => f.qa?.includes(ui.qaTab));
   const seen = new Set(), out = [];
   for (const f of foods) {
     const fam = FAMILY_OF[f.id];
@@ -58,7 +58,10 @@ export const sideName = id => (foodById(id)?.name || '').toLowerCase();
 // marks: the items already chosen (logged for the day, or in the plan); `word` is "added" / "in plan"
 export function qaGridHTML(marks = [], word = 'added') {
   const list = qaList();
-  if (!list.length) return `<p class="empty">No foods match “${esc(ui.qaQuery)}”.</p>`;
+  const q = (ui.qaQuery || '').trim();
+  const online = q ? `<button type="button" class="food-tile lk-tile" data-act="lk-go"><span class="ft-name">🔎 Search online</span>
+      <span class="ft-meta">Find “${esc(q)}” and add it with its calories</span></button>` : '';
+  if (!list.length) return `<p class="empty">No foods match “${esc(q)}” in the list.</p>${online}`;
   const got = {};
   for (const it of marks) got[it.foodId] = (got[it.foodId] || 0) + it.qty;
   return list.map(({ f, fam }) => {
@@ -79,7 +82,7 @@ export function qaGridHTML(marks = [], word = 'added') {
       ${sides ? `<span class="ft-meta ft-sides">${esc(sides)}</span>` : ''}
       ${doneText ? `<span class="ft-done">${esc(doneText)}</span>` : ''}
     </button>`;
-  }).join('');
+  }).join('') + online;
 }
 
 export function qaCardBody({ marks = [], word = 'added', hint = '' } = {}) {
