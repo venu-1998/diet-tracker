@@ -1,15 +1,16 @@
-import { QA_TABS, FAMILY_OF, CATEGORIES } from './foods.js?v=5';
-import { ACTIVITY, GOALS, ageOf, bmi, bmiLabel, energy, nutrientsFor, sumItems, analyse } from './nutrition.js?v=5';
-import { makePlan } from './planner.js?v=5';
-import { lineChart, barChart } from './charts.js?v=5';
-import { EXERCISES, EX_BY_ID, burn } from './exercise.js?v=5';
+import { QA_TABS, FAMILY_OF } from './foods.js?v=6';
+import { searchIndb, searchOff, searchUsda, classify, defaultServing } from './lookup.js?v=6';
+import { ACTIVITY, GOALS, ageOf, bmi, bmiLabel, energy, nutrientsFor, sumItems, analyse } from './nutrition.js?v=6';
+import { makePlan } from './planner.js?v=6';
+import { lineChart, barChart } from './charts.js?v=6';
+import { EXERCISES, EX_BY_ID, burn } from './exercise.js?v=6';
 import {
   state, setState, clearAll, migrate, normCustom, save, ui, $, $$, esc, today, addDays, daysBetween, niceDate, shortDate, weekday,
   r0, r1, kc, amt, uid, allFoods, foodById, dietOk, rupees, amountText, qtyText, chip, toast,
   sortedWeights, latestWeight, energyNow, tgtNow, dayItems, dayTotals, avgTotals,
   dayExercise, burnedOn, exName, PAYBACK_DAYS, isCheat, cheatKcal, dayBudget, weekSummary, lastCheat, weightEstimate,
-} from './store.js?v=5';
-import { MEALS, qaCardBody, bindQaCard, dialogHTML, openQuickAdd, bindQuickAdd, sideName } from './quickadd.js?v=5';
+} from './store.js?v=6';
+import { MEALS, qaCardBody, bindQaCard, dialogHTML, openQuickAdd, bindQuickAdd, sideName } from './quickadd.js?v=6';
 
 const monthYear = d => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const dietFoods = () => allFoods().filter(f => dietOk(f));
@@ -362,25 +363,35 @@ function logFood(d) {
       <section class="card qa-card">
         <h2>Quick add</h2>
         ${qaCardBody({ marks: items, hint: `Tap a food, pick how much, and it's added to ${d === today() ? 'today' : niceDate(d)}.` })}
-        <details class="custom">
-          <summary>Food not in the list? Add your own</summary>
-          <form id="custom-form">
-            <label class="field"><span>Name</span><input id="cf-name" required maxlength="60"></label>
-            <div class="row">
-              <label class="field"><span>Serving name</span><input id="cf-unit" placeholder="e.g. plate, cup, piece" required maxlength="30"></label>
-              <label class="field"><span>Grams or ml per serving</span><input type="number" id="cf-g" value="100" min="1" required></label>
-            </div>
-            <p class="lbl">Per serving</p>
-            <div class="row row5">
-              <label class="field"><span>kcal</span><input type="number" id="cf-kcal" min="0" step="any" required></label>
-              <label class="field"><span>Protein g</span><input type="number" id="cf-p" min="0" step="any" value="0"></label>
-              <label class="field"><span>Carbs g</span><input type="number" id="cf-c" min="0" step="any" value="0"></label>
-              <label class="field"><span>Fat g</span><input type="number" id="cf-f" min="0" step="any" value="0"></label>
-              <label class="field"><span>Fibre g</span><input type="number" id="cf-fi" min="0" step="any" value="0"></label>
-            </div>
-            <label class="field"><span>Type</span><select id="cf-cat">${CATEGORIES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-            <button class="btn" type="submit">Save food</button>
+        <details class="custom" id="lookup" ${ui.lk.open ? 'open' : ''}>
+          <summary>Food not in the list? Find it online</summary>
+          <form id="lk-form" class="lk-form">
+            <input type="search" id="lk-q" value="${esc(ui.lk.q)}" placeholder="e.g. pongal, chole bhature, Haldiram bhujia" autocomplete="off" aria-label="Food to look up">
+            <button class="btn primary" type="submit">Search</button>
           </form>
+          <p class="muted small">Looks in the Indian Nutrient Databank (880+ Indian dishes, built in), Open Food Facts (packaged foods) and USDA. Your search words are sent to Open Food Facts and USDA.</p>
+          <div id="lk-results" aria-live="polite">${lkResultsHTML()}</div>
+          <div id="lk-edit">${lkEditHTML()}</div>
+          <details class="manual">
+            <summary>Or type the values yourself</summary>
+            <form id="custom-form">
+              <label class="field"><span>Name</span><input id="cf-name" required maxlength="60"></label>
+              <div class="row">
+                <label class="field"><span>Serving name</span><input id="cf-unit" placeholder="e.g. plate, cup, piece" required maxlength="30"></label>
+                <label class="field"><span>Grams or ml per serving</span><input type="number" id="cf-g" value="100" min="1" required></label>
+              </div>
+              <p class="lbl">Per serving</p>
+              <div class="row row5">
+                <label class="field"><span>kcal</span><input type="number" id="cf-kcal" min="0" step="any" required></label>
+                <label class="field"><span>Protein g</span><input type="number" id="cf-p" min="0" step="any" value="0"></label>
+                <label class="field"><span>Carbs g</span><input type="number" id="cf-c" min="0" step="any" value="0"></label>
+                <label class="field"><span>Fat g</span><input type="number" id="cf-f" min="0" step="any" value="0"></label>
+                <label class="field"><span>Fibre g</span><input type="number" id="cf-fi" min="0" step="any" value="0"></label>
+              </div>
+              <p class="muted small">The section is picked from the name; you can change it after saving by adding it again.</p>
+              <button class="btn" type="submit">Save food</button>
+            </form>
+          </details>
         </details>
       </section>
       <section class="card">
@@ -600,6 +611,102 @@ function logCtx(edit) {
   };
 }
 
+// ---------- new foods: look up online, sort into a section, save ----------
+const QA_LABEL = Object.fromEntries(QA_TABS);
+const QA_CAT = { breakfast: 'carb', rice: 'carb', curry: 'curry', protein: 'protein', drink: 'drink', fruit: 'snack', addon: 'extra' };
+const plural = one => /s$/.test(one) ? one + 'es' : /(sh|ch|x)$/.test(one) ? one + 'es' : one + 's';
+function makeCustom({ name, per100, one, g, source, url = '', qa: pickQa }) {
+  const c = classify(name, per100);
+  const qa = pickQa || c.qa;
+  const liquid = qa === 'drink' || (c.liquid && !pickQa);
+  return normCustom({
+    id: 'c_' + uid(), name, one: one || 'serving', many: plural(one || 'serving'), unitG: g, custom: true, source, url,
+    cat: qa === c.qa ? c.cat : QA_CAT[qa], diet: c.diet, liquid, meals: c.meals, qa: [qa],
+    plan: { def: 1, min: 1, max: 2, step: 1 }, per100,
+  });
+}
+function addCustom(f) {
+  state.customFoods.push(f);
+  state.pantry.push(f.id);
+  ui.qaTab = f.qa[0]; ui.qaQuery = '';
+  ui.lk = { open: false, q: '', results: null, sel: null, busy: false };
+  ui.logTab = 'food';
+  save(); render();
+  openQuickAdd(f.id, logCtx());
+  toast(`Saved ${f.name} under ${QA_LABEL[f.qa[0]] || 'My foods'}`);
+}
+const LK_SOURCES = [['indb', 'Indian dishes · Indian Nutrient Databank'], ['off', 'Packaged foods · Open Food Facts'], ['usda', 'General foods · USDA']];
+function lkResultsHTML() {
+  const L = ui.lk;
+  if (L.busy) return '<p class="muted">Searching…</p>';
+  if (!L.results) return '';
+  const groups = LK_SOURCES.map(([k, label]) => [k, label, L.results[k] || [], L.errors?.[k]]);
+  if (!groups.some(g => g[2].length)) return `<p class="empty">Nothing found for “${esc(L.q)}”. Try a simpler name (e.g. "pongal" instead of "ven pongal with ghee"), or type the values yourself below.</p>`;
+  return groups.map(([k, label, list, err]) => list.length || err ? `
+    <p class="lbl">${label}</p>
+    ${err ? `<p class="muted small">${esc(err)}</p>` : ''}
+    <ul class="lk-list">${list.map((r, i) => {
+      const sv = r.serving ? Math.round(r.per100.kcal * r.serving.g / 100) : null;
+      return `<li><button type="button" class="lk-item ${L.sel?.key === k + i ? 'on' : ''}" data-act="lk-pick" data-src="${k}" data-i="${i}">
+        <strong>${esc(r.name)}</strong>${r.brand ? ` <span class="muted small">${esc(r.brand)}</span>` : ''}
+        <span class="muted small">${r0(r.per100.kcal)} kcal per 100 g · ${r1(r.per100.protein)} g protein${sv != null ? ` · 1 ${esc(r.serving.one)} (${r.serving.g} g) = ${sv} kcal` : ''}</span>
+      </button></li>`;
+    }).join('')}</ul>` : '').join('');
+}
+function lkEditHTML() {
+  const s = ui.lk.sel;
+  if (!s) return '';
+  return `<div class="lk-card" id="lk-card">
+    <div class="card-head"><h3>Save this food</h3><span class="tag">${esc(s.source)}</span></div>
+    <label class="field"><span>Name</span><input id="lk-name" value="${esc(s.name)}" maxlength="60"></label>
+    <div class="row">
+      <label class="field"><span>Serving name</span><input id="lk-one" value="${esc(s.one)}" maxlength="30"></label>
+      <label class="field"><span>${s.qa === 'drink' ? 'ml' : 'Grams'} per serving</span><input type="number" id="lk-g" min="1" max="2000" value="${s.g}"></label>
+    </div>
+    <p class="lbl">Section <span class="muted small">(picked for you; tap to change)</span></p>
+    <div class="variant-chips">${QA_TABS.map(([k, l]) => `<button type="button" class="variant-chip ${s.qa === k ? 'on' : ''}" data-act="lk-qa" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="qd-result lk-sum" id="lk-sum">${lkSumHTML()}</div>
+    <div class="row">
+      <button type="button" class="btn primary" data-act="lk-save">Save and add</button>
+      <button type="button" class="btn" data-act="lk-cancel">Cancel</button>
+    </div>
+    ${s.url ? `<p class="muted small">Source: <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.source)}</a></p>` : `<p class="muted small">Source: ${esc(s.source)}${s.full && s.full !== s.name ? ` · “${esc(s.full)}”` : ''}</p>`}
+  </div>`;
+}
+function lkSumHTML() {
+  const s = ui.lk.sel, k = s.g / 100, p = s.per100;
+  return `<div class="qd-kcal"><strong>${r0(p.kcal * k)}</strong> kcal per ${esc(s.one || 'serving')}</div>
+    <div class="qd-macros">${[['Protein', r1(p.protein * k)], ['Carbs', r0(p.carbs * k)], ['Fat', r0(p.fat * k)], ['Fibre', r1((p.fiber || 0) * k)]]
+      .map(([l, v]) => `<div><strong>${v} g</strong><span>${l}</span></div>`).join('')}</div>
+    <p class="qd-breakdown">Per 100 ${s.qa === 'drink' ? 'ml' : 'g'}: ${r0(p.kcal)} kcal · ${r1(p.protein)} g protein · ${r1(p.carbs)} g carbs · ${r1(p.fat)} g fat</p>`;
+}
+async function runLookup(q) {
+  q = q.trim();
+  if (!q) return;
+  ui.lk = { ...ui.lk, open: true, q, busy: true, results: null, errors: {}, sel: null };
+  const paint = () => { const r = $('#lk-results'); if (r) r.innerHTML = lkResultsHTML(); const e = $('#lk-edit'); if (e) e.innerHTML = lkEditHTML(); };
+  paint();
+  const [a, b, c] = await Promise.allSettled([searchIndb(q), searchOff(q), searchUsda(q, state.settings?.usdaKey)]);
+  if (ui.lk.q !== q) return; // a newer search started
+  const take = (r, k, label) => { if (r.status === 'fulfilled') return r.value; const m = r.reason?.message || ''; ui.lk.errors[k] = m.includes('too many') ? m : `${label} didn't answer${m ? ` (${m})` : ''}. Check your connection and try again.`; return []; };
+  ui.lk.results = { indb: take(a, 'indb', 'Indian Nutrient Databank'), off: take(b, 'off', 'Open Food Facts'), usda: take(c, 'usda', 'USDA') };
+  ui.lk.busy = false;
+  paint();
+}
+function bindLookup() {
+  const det = $('#lookup');
+  det.addEventListener('toggle', () => { ui.lk.open = det.open; });
+  $('#lk-form').addEventListener('submit', e => { e.preventDefault(); runLookup($('#lk-q').value); });
+  $('#lk-edit').addEventListener('input', e => {
+    const s = ui.lk.sel; if (!s) return;
+    if (e.target.id === 'lk-name') s.name = e.target.value;
+    if (e.target.id === 'lk-one') s.one = e.target.value;
+    if (e.target.id === 'lk-g') s.g = +e.target.value || 0;
+    $('#lk-sum').innerHTML = lkSumHTML();
+  });
+  if (ui.lk.autorun) { ui.lk.autorun = false; det.scrollIntoView({ behavior: 'smooth', block: 'start' }); runLookup(ui.lk.q); }
+}
+
 log.after = () => {
   $('#log-date').addEventListener('change', e => { if (e.target.value) { ui.logDate = e.target.value; render(); } });
   bindQuickAdd();
@@ -610,20 +717,13 @@ log.after = () => {
       e.preventDefault();
       const g = +$('#cf-g').value || 100;
       const per = v => (+v || 0) / g * 100;
-      const cat = $('#cf-cat').value;
+      const name = $('#cf-name').value.trim();
       const one = $('#cf-unit').value.trim().toLowerCase();
-      const f = normCustom({
-        id: 'c_' + uid(), name: $('#cf-name').value.trim(), one, many: /s$/.test(one) ? one : one + 's', unitG: g, cat, diet: 'veg', custom: true,
-        liquid: cat === 'drink', meals: cat === 'drink' || cat === 'fruit' || cat === 'seed' ? ['s'] : ['l', 'd'],
-        plan: { def: 1, min: 1, max: 2, step: 1 },
-        per100: { kcal: per($('#cf-kcal').value), protein: per($('#cf-p').value), carbs: per($('#cf-c').value), fat: per($('#cf-f').value), fiber: per($('#cf-fi').value) },
-      });
-      state.customFoods.push(f);
-      state.pantry.push(f.id);
-      ui.qaTab = 'mine'; ui.qaQuery = '';
-      save(); render();
-      openQuickAdd(f.id, logCtx());
+      const per100 = { kcal: per($('#cf-kcal').value), protein: per($('#cf-p').value), carbs: per($('#cf-c').value), fat: per($('#cf-f').value), fiber: per($('#cf-fi').value) };
+      const f = makeCustom({ name, per100, one, g, source: 'Typed in by you' });
+      addCustom(f);
     });
+    bindLookup();
   }
   if (ui.logTab === 'exercise' && $('#ex-form')) {
     const show = () => {
@@ -990,6 +1090,14 @@ function profile() {
         <label class="btn">Import backup<input type="file" id="imp" accept="application/json" hidden></label>
         <button class="btn danger" data-act="reset">Delete all data</button>
       </div>
+      <details class="manual">
+        <summary>Online food search</summary>
+        <form id="usda-form" class="row end">
+          <label class="field grow"><span>Your USDA FoodData Central key (optional)</span><input id="usda-key" value="${esc(state.settings?.usdaKey || '')}" placeholder="Empty = shared demo key, about 10 searches an hour" autocomplete="off"></label>
+          <button class="btn" type="submit">Save</button>
+        </form>
+        <p class="muted small">Indian dishes and packaged foods don't need a key. For more USDA searches, get a free key at <a href="https://api.data.gov/signup/" target="_blank" rel="noopener">api.data.gov/signup</a> (1,000 an hour) and paste it here. It stays in this browser.</p>
+      </details>
     </section>`;
 }
 profile.after = () => {
@@ -1015,6 +1123,11 @@ profile.after = () => {
     state.plan.kcal = null; state.plan.protein = null;
     save(); render();
     toast('Profile saved');
+  });
+  $('#usda-form').addEventListener('submit', e => {
+    e.preventDefault();
+    state.settings.usdaKey = $('#usda-key').value.trim();
+    save(); toast(state.settings.usdaKey ? 'USDA key saved' : 'Using the shared demo key');
   });
   $('#imp').addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
@@ -1056,6 +1169,33 @@ document.addEventListener('click', e => {
     openQuickAdd(b.dataset.id, ctx);
   }
   if (a === 'qa-close') $('#qa-dlg')?.close();
+  // looking up a new food
+  if (a === 'lk-go') {
+    ui.lk = { ...ui.lk, open: true, q: ui.qaQuery.trim(), autorun: true };
+    if (view === 'log' && ui.logTab === 'food') render();
+    else { ui.logTab = 'food'; location.hash = '#log'; }
+  }
+  if (a === 'lk-pick') {
+    const r = ui.lk.results?.[b.dataset.src]?.[+b.dataset.i];
+    if (!r) return;
+    const c = classify(r.name, r.per100);
+    const sv = r.serving || defaultServing(c.qa, c.liquid);
+    ui.lk.sel = { key: b.dataset.src + b.dataset.i, name: r.name, full: r.full, per100: r.per100, source: r.source, url: r.url, qa: c.qa, one: sv.one, g: sv.g };
+    $$('.lk-item').forEach(x => x.classList.toggle('on', x === b));
+    $('#lk-edit').innerHTML = lkEditHTML();
+    $('#lk-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  if (a === 'lk-qa') {
+    ui.lk.sel.qa = b.dataset.k;
+    $$('[data-act="lk-qa"]').forEach(x => x.classList.toggle('on', x === b));
+    $('#lk-sum').innerHTML = lkSumHTML();
+  }
+  if (a === 'lk-cancel') { ui.lk.sel = null; $('#lk-edit').innerHTML = ''; $$('.lk-item').forEach(x => x.classList.remove('on')); }
+  if (a === 'lk-save') {
+    const s = ui.lk.sel;
+    if (!s.name.trim() || !(s.g > 0)) { toast('Add a name and a serving size'); return; }
+    addCustom(makeCustom({ name: s.name.trim(), per100: s.per100, one: s.one.trim().toLowerCase() || 'serving', g: s.g, source: s.source, url: s.url, qa: s.qa }));
+  }
   if (a === 'entry-edit') {
     const it = dayItems(ui.logDate).find(x => x.id === b.dataset.id);
     if (it) openQuickAdd(it.foodId, logCtx(it));
