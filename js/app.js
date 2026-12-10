@@ -1,4 +1,4 @@
-import { FOODS, DEFAULT_PANTRY, CATEGORIES, QA_TABS, finalize, OLD_UNIT_G } from './foods.js?v=3';
+import { FOODS, DEFAULT_PANTRY, CATEGORIES, QA_TABS, FAMILY_OF, finalize, OLD_UNIT_G } from './foods.js?v=4';
 import {
   NUTRIENTS, ACTIVITY, GOALS, ageOf, bmi, bmiLabel, energy, targets, nutrientsFor, sumItems, analyse,
 } from './nutrition.js';
@@ -288,6 +288,10 @@ function log() {
           <div><h3 id="qd-name"></h3><p class="muted small" id="qd-serving"></p></div>
           <button type="button" class="btn icon small" data-act="qa-close" aria-label="Close">✕</button>
         </header>
+        <div id="qd-variants-wrap">
+          <p class="lbl">Type</p>
+          <div class="variant-chips" id="qd-variants" role="radiogroup" aria-label="Type"></div>
+        </div>
         <p class="lbl">How much?</p>
         <div class="qty-chips" id="qd-chips" role="group" aria-label="Common amounts"></div>
         <p class="lbl">Or type the amount</p>
@@ -301,6 +305,10 @@ function log() {
             <span class="muted small" id="qd-weight"></span>
           </div>
           <button type="button" class="btn icon" id="qd-plus" aria-label="More">+</button>
+        </div>
+        <div id="qd-sides-wrap">
+          <p class="lbl">With</p>
+          <div class="sides" id="qd-sides"></div>
         </div>
         <div class="qd-result" id="qd-result" aria-live="polite"></div>
         <p class="lbl">Meal</p>
@@ -327,24 +335,50 @@ function recentFoods() {
   }
   return Object.entries(score).sort((a, b) => b[1] - a[1]).map(([id]) => foodById(id)).filter(Boolean).slice(0, 12);
 }
+// Foods for the current tab or search, with related foods folded into one tile.
+// The tile opens on the food that matched (e.g. the tab's or the searched preparation).
 function qaList() {
   const q = (ui.qaQuery || '').trim().toLowerCase();
-  if (q) return allFoods().filter(f => f.name.toLowerCase().includes(q) || f.one.includes(q));
-  if (ui.qaTab === 'recent') return recentFoods();
-  if (ui.qaTab === 'mine') return state.customFoods;
-  return allFoods().filter(f => f.qa?.includes(ui.qaTab) && !f.custom);
+  let foods;
+  if (q) {
+    foods = allFoods().filter(f => f.name.toLowerCase().includes(q) || f.one.includes(q)
+      || (FAMILY_OF[f.id]?.name.toLowerCase().includes(q)));
+  } else if (ui.qaTab === 'recent') foods = recentFoods();
+  else if (ui.qaTab === 'mine') foods = state.customFoods;
+  else foods = allFoods().filter(f => f.qa?.includes(ui.qaTab) && !f.custom);
+  const seen = new Set(), out = [];
+  for (const f of foods) {
+    const fam = FAMILY_OF[f.id];
+    const key = fam ? fam.id : f.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ f, fam });
+  }
+  return out;
 }
+const sideName = id => (foodById(id)?.name || '').toLowerCase();
 function qaGridHTML() {
   const list = qaList();
   if (!list.length) return `<p class="empty">No foods match “${esc(ui.qaQuery)}”. Add it as your own food below.</p>`;
   const logged = {};
   for (const it of dayItems(ui.logDate)) logged[it.foodId] = (logged[it.foodId] || 0) + it.qty;
-  return list.map(f => {
-    const done = logged[f.id];
-    return `<button type="button" class="food-tile ${done ? 'logged' : ''}" data-act="qa-open" data-id="${f.id}">
-      <span class="ft-name">${esc(f.name)}</span>
-      <span class="ft-meta">1 ${esc(f.one)} = ${esc(weightText(f, 1))}</span>
-      ${done ? `<span class="ft-done">✓ ${esc(amountText(f, done))} added</span>` : ''}
+  return list.map(({ f, fam }) => {
+    const multi = fam && fam.members.length > 1;
+    const name = fam ? fam.name : f.name;
+    const meta = multi
+      ? fam.members.slice(0, 3).map(m => m[1]).join(' · ') + (fam.members.length > 3 ? ` +${fam.members.length - 3}` : '')
+      : `1 ${f.one} = ${weightText(f, 1)}`;
+    const sides = fam?.sides ? `with ${fam.sides.slice(0, 2).map(([id]) => sideName(id)).join(', ')}…` : '';
+    const ids = fam ? fam.members.map(m => m[0]) : [f.id];
+    const done = ids.filter(id => logged[id]);
+    const doneText = done.length === 1
+      ? `✓ ${amountText(foodById(done[0]), logged[done[0]])}${multi ? ' ' + fam.members.find(m => m[0] === done[0])[1].toLowerCase() : ''} added`
+      : done.length > 1 ? `✓ ${done.length} types added` : '';
+    return `<button type="button" class="food-tile ${done.length ? 'logged' : ''}" data-act="qa-open" data-id="${f.id}">
+      <span class="ft-name">${esc(name)}${multi ? ` <span class="ft-count">${fam.members.length} types</span>` : ''}</span>
+      <span class="ft-meta">${esc(meta)}</span>
+      ${sides ? `<span class="ft-meta ft-sides">${esc(sides)}</span>` : ''}
+      ${doneText ? `<span class="ft-done">${esc(doneText)}</span>` : ''}
     </button>`;
   }).join('');
 }
@@ -360,18 +394,57 @@ function openQuickAdd(id) {
   const f = foodById(id);
   const dlg = $('#qa-dlg');
   if (!f || !dlg) return;
-  ui.qa = { id, qty: defaultQty(f), mode: 'sv' };
-  const wu = f.liquid && !f.solidWeight ? 'ml' : 'g';
-  $('#qd-unit').innerHTML = `<option value="sv">${esc(f.many)}</option><option value="g">${wu}</option>`;
-  $('#qd-name').textContent = f.name;
-  $('#qd-serving').textContent = `1 ${f.one} = ${weightText(f, 1)}`;
-  $('#qd-chips').innerHTML = qtyChoices(f).map(q => `<button type="button" class="qty-chip" data-q="${q}">${esc(amountText(f, q))}</button>`).join('');
+  const fam = FAMILY_OF[id] || null;
+  ui.qa = { id, qty: defaultQty(f), mode: 'sv', fam, sides: {} };
+  $('#qd-name').textContent = fam ? fam.name : f.name;
+  const multi = fam && fam.members.length > 1;
+  $('#qd-variants-wrap').hidden = !multi;
+  $('#qd-sides-wrap').hidden = !fam?.sides;
+  setVariant(id, true);
   const meal = f.liquid ? 'Drink'
     : state.profile?.pattern === 'three' ? (ui.qaTab === 'breakfast' ? 'Breakfast' : guessMeal()) : 'Meal';
   $$('input[name=qd-meal]').forEach(r => { r.checked = r.value === meal; });
+  renderSides();
   updateQuickAdd();
   dlg.showModal();
 }
+// Switch the picker to another preparation in the same group (e.g. Paneer → Bhurji)
+function setVariant(id, first = false) {
+  const prev = foodById(ui.qa.id), f = foodById(id);
+  if (!first) {
+    // keep the amount if it's counted the same way (e.g. cups → cups), otherwise use the usual amount
+    if (!(prev.one === f.one && prev.unitG === f.unitG)) ui.qa.qty = defaultQty(f);
+    ui.qa.mode = 'sv';
+  }
+  ui.qa.id = id;
+  const fam = ui.qa.fam;
+  if (fam && fam.members.length > 1) {
+    $('#qd-variants').innerHTML = fam.members.map(([mid, label]) =>
+      `<button type="button" class="variant-chip ${mid === id ? 'on' : ''}" role="radio" aria-checked="${mid === id}" data-variant="${mid}">${esc(label)}</button>`).join('');
+  }
+  const wu = f.liquid && !f.solidWeight ? 'ml' : 'g';
+  $('#qd-unit').innerHTML = `<option value="sv">${esc(f.many)}</option><option value="g">${wu}</option>`;
+  const label = fam?.members.find(m => m[0] === id)?.[1];
+  $('#qd-serving').textContent = `${fam && fam.members.length > 1 ? label + ': ' : ''}1 ${f.one} = ${weightText(f, 1)}`;
+  $('#qd-chips').innerHTML = qtyChoices(f).map(q => `<button type="button" class="qty-chip" data-q="${q}">${esc(amountText(f, q))}</button>`).join('');
+}
+function renderSides() {
+  const fam = ui.qa.fam;
+  if (!fam?.sides) { $('#qd-sides').innerHTML = ''; return; }
+  $('#qd-sides').innerHTML = fam.sides.map(([sid]) => {
+    const sf = foodById(sid); if (!sf) return '';
+    const q = ui.qa.sides[sid] || 0;
+    return `<div class="side ${q ? 'on' : ''}">
+      <button type="button" class="side-toggle" data-side="${sid}" aria-pressed="${!!q}">${q ? '✓' : '+'} ${esc(sf.name)}</button>
+      ${q ? `<span class="side-qty">
+        <button type="button" class="side-step" data-side="${sid}" data-n="-1" aria-label="Less ${esc(sf.name)}">−</button>
+        <span>${esc(amountText(sf, q))}</span>
+        <button type="button" class="side-step" data-side="${sid}" data-n="1" aria-label="More ${esc(sf.name)}">+</button>
+      </span>` : ''}
+    </div>`;
+  }).join('');
+}
+const activeSides = () => Object.entries(ui.qa.sides || {}).filter(([, q]) => q > 0);
 // fromTyping: the person is typing in the box, so don't overwrite what they typed
 function updateQuickAdd(fromTyping = false) {
   const f = foodById(ui.qa.id), q = ui.qa.qty;
@@ -385,19 +458,25 @@ function updateQuickAdd(fromTyping = false) {
   $('#qd-unit').value = ui.qa.mode;
   // the other way of reading the same amount
   $('#qd-weight').textContent = !ok ? '' : ui.qa.mode === 'sv' ? `= ${weightText(f, q)}` : `= ${amountText(f, Math.round(q * 100) / 100)}`;
-  const nn = nutrientsFor(f, ok ? q : 0);
+  const sides = activeSides();
+  const parts = [{ f, q: ok ? q : 0 }, ...sides.map(([sid, sq]) => ({ f: foodById(sid), q: sq }))];
+  const nn = sumItems(parts.map(x => ({ foodId: x.f.id, qty: x.q })), foodById);
+  const breakdown = sides.length && ok
+    ? `<p class="qd-breakdown">${parts.map(x => `${esc(x.f.name)} ${esc(amountText(x.f, Math.round(x.q * 100) / 100))} · ${r0(nutrientsFor(x.f, x.q).kcal)} kcal`).join('<br>')}</p>`
+    : '';
   $('#qd-result').innerHTML = ok
-    ? `<div class="qd-kcal"><strong>${r0(nn.kcal).toLocaleString()}</strong> kcal</div>
+    ? `<div class="qd-kcal"><strong>${r0(nn.kcal).toLocaleString()}</strong> kcal${sides.length ? ' in total' : ''}</div>
        <div class="qd-macros">${[['Protein', r1(nn.protein)], ['Carbs', r0(nn.carbs)], ['Fat', r0(nn.fat)], ['Fibre', r1(nn.fiber)]]
-         .map(([l, v]) => `<div><strong>${v} g</strong><span>${l}</span></div>`).join('')}</div>`
+         .map(([l, v]) => `<div><strong>${v} g</strong><span>${l}</span></div>`).join('')}</div>${breakdown}`
     : '<p class="muted qd-empty">Pick or type an amount to see the calories.</p>';
   $$('.qty-chip').forEach(b => b.classList.toggle('on', ok && Math.abs(+b.dataset.q - q) < 1e-6));
   $('#qd-minus').disabled = !ok || q <= (ui.qa.mode === 'sv' ? f.step : 10 / f.unitG) + 1e-9;
   const add = $('#qd-add');
   add.disabled = !ok;
-  add.textContent = ok
-    ? `Add ${amountText(f, Math.round(q * 100) / 100)} (${weightText(f, q)}) to ${ui.logDate === today() ? 'today' : shortDate(ui.logDate)}`
-    : 'Enter an amount';
+  const day = ui.logDate === today() ? 'today' : shortDate(ui.logDate);
+  add.textContent = !ok ? 'Enter an amount'
+    : sides.length ? `Add ${amountText(f, Math.round(q * 100) / 100)} + ${sides.length} side${sides.length > 1 ? 's' : ''} to ${day}`
+      : `Add ${amountText(f, Math.round(q * 100) / 100)} (${weightText(f, q)}) to ${day}`;
 }
 log.after = () => {
   $('#log-date').addEventListener('change', e => { if (e.target.value) { ui.logDate = e.target.value; render(); } });
@@ -435,18 +514,34 @@ log.after = () => {
   $('#qd-unit').addEventListener('change', e => { ui.qa.mode = e.target.value; updateQuickAdd(); });
   $('#qd-minus').addEventListener('click', () => stepBy(-1));
   $('#qd-plus').addEventListener('click', () => stepBy(1));
+  $('#qd-variants').addEventListener('click', e => {
+    const b = e.target.closest('[data-variant]'); if (!b) return;
+    setVariant(b.dataset.variant); updateQuickAdd();
+  });
+  $('#qd-sides').addEventListener('click', e => {
+    const b = e.target.closest('[data-side]'); if (!b) return;
+    const sid = b.dataset.side, sf = foodById(sid);
+    const def = ui.qa.fam.sides.find(s => s[0] === sid)[1];
+    const cur = ui.qa.sides[sid] || 0;
+    if (b.classList.contains('side-toggle')) ui.qa.sides[sid] = cur ? 0 : def;
+    else ui.qa.sides[sid] = Math.max(0, Math.round((cur + +b.dataset.n * sf.step) * 100) / 100);
+    renderSides(); updateQuickAdd();
+  });
   $('#qa-form').addEventListener('submit', e => {
     e.preventDefault();
     const f = foodById(ui.qa.id);
     if (!(ui.qa.qty > 0)) return;
     const meal = $('input[name=qd-meal]:checked')?.value || 'Meal';
     ui.qa.qty = Math.round(ui.qa.qty * 1000) / 1000;
-    (state.log[ui.logDate] ||= []).push({ id: uid(), foodId: f.id, qty: ui.qa.qty, meal });
+    const sides = activeSides();
+    const list = (state.log[ui.logDate] ||= []);
+    list.push({ id: uid(), foodId: f.id, qty: ui.qa.qty, meal });
+    for (const [sid, sq] of sides) list.push({ id: uid(), foodId: sid, qty: sq, meal });
     save();
     dlg.close();
     ui.qaRefocus = !!ui.qaQuery;
     render();
-    toast(`Added ${amountText(f, ui.qa.qty)} ${f.name.toLowerCase()}`);
+    toast(`Added ${f.name}: ${amountText(f, ui.qa.qty)}${sides.length ? ' with ' + sides.map(([sid]) => sideName(sid)).join(', ') : ''}`);
   });
 
   $('#custom-form').addEventListener('submit', e => {
