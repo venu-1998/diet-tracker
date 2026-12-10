@@ -342,6 +342,7 @@ export function finalize(f) {
   const u = f.liquid && !f.solidWeight ? 'ml' : 'g';
   f.unit = `${f.one} (${+f.unitG.toFixed(1)} ${u})`;
   f.step = f.plan?.step ?? (['plate', 'cup', 'glass', 'bowl', 'portion', 'small cup'].includes(f.one) ? 0.5 : 1);
+  f.cost = f.cost || COST[f.id] || 1;
   return f;
 }
 
@@ -373,7 +374,35 @@ const MORE = [
     { group: 'curd', meals: ['l'], plan: p(1, 0.5, 2, 0.5) }),
 ];
 
-export const FOODS = RAW.concat(MORE).map(finalize);
+// Cheap, high-value Indian foods used in suggestions
+const BUDGET = [
+  F('soya_chunks', 'Soya chunks (dry weight)', 'protein', 'veg', ['handful', 'handfuls', 25], ['protein', 'curry'],
+    n(345, 52, 33, 0.5, 13, { iron: 13, calcium: 350, magnesium: 290, potassium: 2000, zinc: 2.5, folate: 300, vitK: 40, omega3: 0.6 }),
+    { meals: ['l', 'd'], plan: p(1, 1, 3, 1) }),
+  F('sprouts', 'Moong sprouts', 'veg', 'veg', ['cup', 'cups', 100], ['protein', 'fruit'],
+    n(30, 3, 6, 0.2, 1.8, { vitC: 13.2, folate: 61, vitK: 33, vitA: 1, calcium: 13, iron: 0.9, magnesium: 21, potassium: 149, zinc: 0.4 }),
+    { meals: ['b', 's'], plan: p(1, 1, 2, 0.5) }),
+  F('roasted_chana', 'Roasted chana', 'seed', 'veg', ['handful', 'handfuls', 30], ['fruit', 'protein'],
+    n(370, 22, 58, 5.2, 17, { vitE: 0.8, vitK: 9, folate: 170, calcium: 60, iron: 6, magnesium: 140, potassium: 800, zinc: 3 }),
+    { meals: ['s'], plan: p(1, 1, 2, 1) }),
+  F('lemon', 'Lemon (juice of 1)', 'fruit', 'veg', ['lemon', 'lemons', 45], ['addon', 'fruit'],
+    n(22, 0.4, 6.9, 0.2, 0.3, { vitC: 38.7, folate: 20, calcium: 6, potassium: 103 }),
+    { meals: ['l'], plan: p(1, 1, 2, 1) }),
+];
+
+// Rough price per serving in India: 1 = ₹ (cheap, everyday), 2 = ₹₹, 3 = ₹₹₹. Unlisted foods are 1.
+export const COST = {
+  paneer_raw: 2, paneer_sauteed: 2, paneer_bhurji: 2, paneer_mutter: 2, paneer_tikka: 3, paneer_butter_masala: 3,
+  mushroom_boiled: 2, mushroom_sauteed: 2, mushroom_curry: 2, coconut_water: 2,
+  orange: 2, apple: 2, pomegranate: 2, grapes: 2, muskmelon: 2, cranberries: 3,
+  almonds: 2, pumpkin_seeds: 2, walnuts: 3, whey: 3, cheese_slice: 2,
+  fish: 2, chicken: 2, chicken_curry: 2, mutton_curry: 3,
+  biryani_chicken: 3, biryani_veg: 2, fried_rice_chicken: 3, fried_rice_egg: 2, fried_rice_veg: 2,
+  noodles_chicken: 3, noodles_egg: 2, noodles_veg: 2, masala_dosa: 2, mango_lassi: 2,
+  popcorn_butter: 2, popcorn_cheese: 2, mayonnaise: 2, thousand_island: 2,
+};
+
+export const FOODS = RAW.concat(MORE, BUDGET).map(finalize);
 
 // Related foods shown as one tile on the Food page. `members`: [foodId, short label for the type].
 // `sides`: [foodId, default amount] offered as "With …" when adding (e.g. idli with sambar).
