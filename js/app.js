@@ -1,4 +1,4 @@
-import { FOODS, DEFAULT_PANTRY, CATEGORIES, QA_TABS, finalize, OLD_UNIT_G } from './foods.js?v=2';
+import { FOODS, DEFAULT_PANTRY, CATEGORIES, QA_TABS, finalize, OLD_UNIT_G } from './foods.js?v=3';
 import {
   NUTRIENTS, ACTIVITY, GOALS, ageOf, bmi, bmiLabel, energy, targets, nutrientsFor, sumItems, analyse,
 } from './nutrition.js';
@@ -290,12 +290,19 @@ function log() {
         </header>
         <p class="lbl">How much?</p>
         <div class="qty-chips" id="qd-chips" role="group" aria-label="Common amounts"></div>
+        <p class="lbl">Or type the amount</p>
         <div class="stepper">
           <button type="button" class="btn icon" id="qd-minus" aria-label="Less">−</button>
-          <div class="stepper-val"><output id="qd-amt"></output><span class="muted small" id="qd-weight"></span></div>
+          <div class="stepper-val">
+            <div class="qty-entry">
+              <input type="number" id="qd-input" inputmode="decimal" min="0" step="any" aria-label="Amount">
+              <select id="qd-unit" aria-label="Unit"></select>
+            </div>
+            <span class="muted small" id="qd-weight"></span>
+          </div>
           <button type="button" class="btn icon" id="qd-plus" aria-label="More">+</button>
         </div>
-        <div class="qd-macros" id="qd-macros"></div>
+        <div class="qd-result" id="qd-result" aria-live="polite"></div>
         <p class="lbl">Meal</p>
         <div class="meal-chips" role="radiogroup" aria-label="Meal">
           ${MEALS.map(m => `<label><input type="radio" name="qd-meal" value="${m}"><span>${m}</span></label>`).join('')}
@@ -333,11 +340,10 @@ function qaGridHTML() {
   const logged = {};
   for (const it of dayItems(ui.logDate)) logged[it.foodId] = (logged[it.foodId] || 0) + it.qty;
   return list.map(f => {
-    const kcal = r0(nutrientsFor(f, 1).kcal);
     const done = logged[f.id];
     return `<button type="button" class="food-tile ${done ? 'logged' : ''}" data-act="qa-open" data-id="${f.id}">
       <span class="ft-name">${esc(f.name)}</span>
-      <span class="ft-meta">1 ${esc(f.one)} · ${esc(weightText(f, 1))} · <strong>${kcal} kcal</strong></span>
+      <span class="ft-meta">1 ${esc(f.one)} = ${esc(weightText(f, 1))}</span>
       ${done ? `<span class="ft-done">✓ ${esc(amountText(f, done))} added</span>` : ''}
     </button>`;
   }).join('');
@@ -354,9 +360,11 @@ function openQuickAdd(id) {
   const f = foodById(id);
   const dlg = $('#qa-dlg');
   if (!f || !dlg) return;
-  ui.qa = { id, qty: defaultQty(f) };
+  ui.qa = { id, qty: defaultQty(f), mode: 'sv' };
+  const wu = f.liquid && !f.solidWeight ? 'ml' : 'g';
+  $('#qd-unit').innerHTML = `<option value="sv">${esc(f.many)}</option><option value="g">${wu}</option>`;
   $('#qd-name').textContent = f.name;
-  $('#qd-serving').textContent = `1 ${f.one} = ${weightText(f, 1)} · ${r0(nutrientsFor(f, 1).kcal)} kcal`;
+  $('#qd-serving').textContent = `1 ${f.one} = ${weightText(f, 1)}`;
   $('#qd-chips').innerHTML = qtyChoices(f).map(q => `<button type="button" class="qty-chip" data-q="${q}">${esc(amountText(f, q))}</button>`).join('');
   const meal = f.liquid ? 'Drink'
     : state.profile?.pattern === 'three' ? (ui.qaTab === 'breakfast' ? 'Breakfast' : guessMeal()) : 'Meal';
@@ -364,16 +372,32 @@ function openQuickAdd(id) {
   updateQuickAdd();
   dlg.showModal();
 }
-function updateQuickAdd() {
+// fromTyping: the person is typing in the box, so don't overwrite what they typed
+function updateQuickAdd(fromTyping = false) {
   const f = foodById(ui.qa.id), q = ui.qa.qty;
-  const nn = nutrientsFor(f, q);
-  $('#qd-amt').textContent = amountText(f, q);
-  $('#qd-weight').textContent = weightText(f, q);
-  $('#qd-macros').innerHTML = [['kcal', r0(nn.kcal), ''], ['Protein', r1(nn.protein), ' g'], ['Carbs', r0(nn.carbs), ' g'], ['Fat', r0(nn.fat), ' g']]
-    .map(([l, v, u]) => `<div><strong>${v}${u}</strong><span>${l}</span></div>`).join('');
-  $$('.qty-chip').forEach(b => b.classList.toggle('on', +b.dataset.q === q));
-  $('#qd-minus').disabled = q - f.step < f.step - 1e-9;
-  $('#qd-add').textContent = `Add ${amountText(f, q)} to ${ui.logDate === today() ? 'today' : shortDate(ui.logDate)}`;
+  const ok = q > 0 && isFinite(q);
+  const input = $('#qd-input');
+  if (!fromTyping) {
+    const v = ui.qa.mode === 'sv' ? +q.toFixed(2) : Math.round(f.unitG * q * 10) / 10;
+    input.value = ok ? v : '';
+  }
+  input.step = ui.qa.mode === 'sv' ? f.step : 'any';
+  $('#qd-unit').value = ui.qa.mode;
+  // the other way of reading the same amount
+  $('#qd-weight').textContent = !ok ? '' : ui.qa.mode === 'sv' ? `= ${weightText(f, q)}` : `= ${amountText(f, Math.round(q * 100) / 100)}`;
+  const nn = nutrientsFor(f, ok ? q : 0);
+  $('#qd-result').innerHTML = ok
+    ? `<div class="qd-kcal"><strong>${r0(nn.kcal).toLocaleString()}</strong> kcal</div>
+       <div class="qd-macros">${[['Protein', r1(nn.protein)], ['Carbs', r0(nn.carbs)], ['Fat', r0(nn.fat)], ['Fibre', r1(nn.fiber)]]
+         .map(([l, v]) => `<div><strong>${v} g</strong><span>${l}</span></div>`).join('')}</div>`
+    : '<p class="muted qd-empty">Pick or type an amount to see the calories.</p>';
+  $$('.qty-chip').forEach(b => b.classList.toggle('on', ok && Math.abs(+b.dataset.q - q) < 1e-6));
+  $('#qd-minus').disabled = !ok || q <= (ui.qa.mode === 'sv' ? f.step : 10 / f.unitG) + 1e-9;
+  const add = $('#qd-add');
+  add.disabled = !ok;
+  add.textContent = ok
+    ? `Add ${amountText(f, Math.round(q * 100) / 100)} (${weightText(f, q)}) to ${ui.logDate === today() ? 'today' : shortDate(ui.logDate)}`
+    : 'Enter an amount';
 }
 log.after = () => {
   $('#log-date').addEventListener('change', e => { if (e.target.value) { ui.logDate = e.target.value; render(); } });
@@ -393,15 +417,30 @@ log.after = () => {
   });
   const stepBy = n => {
     const f = foodById(ui.qa.id);
-    ui.qa.qty = Math.max(f.step, Math.round((ui.qa.qty + n * f.step) * 100) / 100);
+    const cur = ui.qa.qty > 0 ? ui.qa.qty : 0;
+    if (ui.qa.mode === 'sv') {
+      ui.qa.qty = Math.max(f.step, Math.round((cur + n * f.step) * 100) / 100);
+    } else { // grams / ml: move by 10
+      const g = Math.max(10, Math.round((f.unitG * cur + n * 10) / 10) * 10);
+      ui.qa.qty = g / f.unitG;
+    }
     updateQuickAdd();
   };
+  $('#qd-input').addEventListener('input', e => {
+    const f = foodById(ui.qa.id);
+    const v = parseFloat(e.target.value);
+    ui.qa.qty = !(v > 0) ? 0 : ui.qa.mode === 'sv' ? v : v / f.unitG;
+    updateQuickAdd(true);
+  });
+  $('#qd-unit').addEventListener('change', e => { ui.qa.mode = e.target.value; updateQuickAdd(); });
   $('#qd-minus').addEventListener('click', () => stepBy(-1));
   $('#qd-plus').addEventListener('click', () => stepBy(1));
   $('#qa-form').addEventListener('submit', e => {
     e.preventDefault();
     const f = foodById(ui.qa.id);
+    if (!(ui.qa.qty > 0)) return;
     const meal = $('input[name=qd-meal]:checked')?.value || 'Meal';
+    ui.qa.qty = Math.round(ui.qa.qty * 1000) / 1000;
     (state.log[ui.logDate] ||= []).push({ id: uid(), foodId: f.id, qty: ui.qa.qty, meal });
     save();
     dlg.close();
