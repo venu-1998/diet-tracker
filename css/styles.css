@@ -346,6 +346,27 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .meal-chips input:focus-visible + span { outline: 2px solid var(--series); outline-offset: 2px; }
 .btn.wide { width: 100%; min-height: 48px; font-size: 1rem; }
 .btn.primary[disabled] { opacity: .45; }
+[hidden] { display: none !important; }
+
+/* grouped foods: types and sides */
+.ft-count { font-size: .7rem; font-weight: 600; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 .4rem; margin-left: .2rem; white-space: nowrap; }
+.ft-sides { font-style: italic; }
+.variant-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.variant-chip {
+  font: inherit; font-size: .9rem; cursor: pointer; padding: .45rem .85rem; border-radius: 10px;
+  border: 1px solid var(--axis); background: var(--surface); color: var(--ink);
+}
+.variant-chip:hover { border-color: var(--brand); }
+.variant-chip.on { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
+.sides { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .75rem; }
+.side { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border: 1px dashed var(--axis); border-radius: 10px; padding: .2rem .25rem .2rem .2rem; }
+.side.on { border-style: solid; border-color: var(--brand); background: var(--brand-wash); }
+.side-toggle { font: inherit; font-size: .92rem; cursor: pointer; background: none; border: 0; color: var(--ink); padding: .4rem .5rem; text-align: left; flex: 1; }
+.side.on .side-toggle { font-weight: 600; }
+.side-qty { display: flex; align-items: center; gap: .35rem; font-size: .88rem; white-space: nowrap; }
+.side-step { font: inherit; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); cursor: pointer; }
+.qd-breakdown { margin: .55rem 0 0; font-size: .8rem; color: var(--ink-2); line-height: 1.5; }
+dialog.sheet { max-height: 92vh; overflow-y: auto; }
 
 /* ---------- misc ---------- */
 .foot { color: var(--ink-2); font-size: .8rem; padding-top: 0; }
