@@ -253,7 +253,7 @@ const RAW = [
   F('popcorn_cheese', 'Popcorn, cheese', 'snack', 'veg', ['bowl', 'bowls', 30], ['fruit'],
     n(520, 9, 52, 32, 9, { calcium: 100, iron: 2, magnesium: 100, potassium: 260, zinc: 2.5 }),
     { noPlan: true }),
-  F('maggi', 'Maggi noodles', 'snack', 'veg', ['packet', 'packets', 70], ['fruit', 'breakfast'],
+  F('maggi', 'Maggi noodles', 'snack', 'veg', ['packet', 'packets', 70], ['fruit', 'rice'],
     n(445, 9.5, 61, 18, 3, { folate: 20, calcium: 30, iron: 4, magnesium: 25, potassium: 160, zinc: 0.8 }),
     { noPlan: true }),
   F('pumpkin_seeds', 'Pumpkin seeds', 'seed', 'veg', ['spoon', 'spoons', 10], ['fruit'],
@@ -345,7 +345,63 @@ export function finalize(f) {
   return f;
 }
 
-export const FOODS = RAW.map(finalize);
+// More preparations, so related foods can be grouped (see FAMILIES)
+const MORE = [
+  F('rava_idli', 'Rava idli', 'carb', 'veg', ['idli', 'idlis', 50], ['breakfast'],
+    n(170, 4.5, 26, 5, 1.2, { folate: 12, calcium: 30, iron: 0.8, magnesium: 18, potassium: 80, zinc: 0.4, vitE: 0.6 }),
+    { meals: ['b'], plan: p(3, 2, 5, 1) }),
+  F('masala_dosa', 'Masala dosa', 'carb', 'veg', ['dosa', 'dosas', 150], ['breakfast'],
+    n(165, 3.5, 24, 6, 2, { vitC: 6, folate: 15, calcium: 15, iron: 0.8, magnesium: 20, potassium: 230, zinc: 0.4, vitE: 0.8 }),
+    { meals: ['b'], plan: p(1, 1, 2, 1) }),
+  F('paneer_bhurji', 'Paneer bhurji', 'protein', 'veg', ['cup', 'cups', 150], ['protein', 'curry'],
+    n(230, 13, 5, 17.5, 1.2, { calcium: 330, vitA: 150, b12: 0.4, folate: 20, vitC: 8, vitE: 1.2, vitK: 5, iron: 0.6, magnesium: 22, potassium: 200, zinc: 2 }),
+    { group: 'paneer', meals: ['l', 'd'], plan: p(1, 0.5, 1.5, 0.5) }),
+  F('paneer_tikka', 'Paneer tikka', 'protein', 'veg', ['piece', 'pieces', 25], ['protein'],
+    n(250, 15, 6, 18, 1, { calcium: 380, vitA: 160, b12: 0.45, folate: 15, vitC: 10, vitE: 1.2, vitK: 4, iron: 0.6, magnesium: 24, potassium: 220, zinc: 2.2 }),
+    { group: 'paneer', meals: ['l', 'd'], plan: p(6, 4, 10, 1) }),
+  F('paneer_butter_masala', 'Paneer butter masala', 'curry', 'veg', ['cup', 'cups', 150], ['curry'],
+    n(220, 8, 8, 17.5, 1.5, { calcium: 200, vitA: 120, b12: 0.25, folate: 20, vitC: 5, vitE: 1.5, vitK: 6, iron: 0.8, magnesium: 20, potassium: 200, zinc: 1.2 }),
+    { meals: ['l', 'd'], plan: p(1, 0.5, 1.5, 0.5) }),
+  F('curd_rice', 'Curd rice', 'carb', 'veg', ['cup', 'cups', 150], ['rice'],
+    n(125, 3.5, 20, 3.3, 0.5, { calcium: 70, b12: 0.15, vitA: 15, folate: 4, iron: 0.2, magnesium: 12, potassium: 90, zinc: 0.5 }),
+    { meals: ['l', 'd'], plan: p(1, 0.5, 2, 0.5) }),
+  F('rasam', 'Rasam', 'curry', 'veg', ['cup', 'cups', 150], ['curry'],
+    n(30, 1, 4.5, 1, 0.8, { vitC: 6, vitA: 15, folate: 8, calcium: 10, iron: 0.4, magnesium: 8, potassium: 120 }),
+    { meals: ['l', 'd'], plan: p(1, 0.5, 2, 0.5) }),
+  F('raita', 'Raita', 'protein', 'veg', ['cup', 'cups', 150], ['curry'],
+    n(60, 3, 5, 3, 0.5, { calcium: 110, b12: 0.3, vitA: 25, vitC: 3, folate: 8, magnesium: 12, potassium: 170, zinc: 0.5 }),
+    { group: 'curd', meals: ['l'], plan: p(1, 0.5, 2, 0.5) }),
+];
+
+export const FOODS = RAW.concat(MORE).map(finalize);
+
+// Related foods shown as one tile on the Food page. `members`: [foodId, short label for the type].
+// `sides`: [foodId, default amount] offered as "With …" when adding (e.g. idli with sambar).
+const ACCOMP = [['sambar', 1], ['coconut_chutney', 0.5], ['groundnut_chutney', 0.5], ['ghee', 1]];
+export const FAMILIES = [
+  { id: 'f_idli', name: 'Idli', members: [['idli', 'Plain'], ['rava_idli', 'Rava']], sides: ACCOMP },
+  { id: 'f_dosa', name: 'Dosa', members: [['dosa', 'Plain'], ['masala_dosa', 'Masala'], ['dosa_pesarattu', 'Pesarattu'], ['dosa_ragi', 'Ragi']], sides: ACCOMP },
+  { id: 'f_upma', name: 'Upma', members: [['upma', 'Upma']], sides: [['coconut_chutney', 0.5], ['groundnut_chutney', 0.5], ['sambar', 1]] },
+  { id: 'f_paneer', name: 'Paneer', members: [['paneer_raw', 'Raw'], ['paneer_sauteed', 'Sautéed'], ['paneer_bhurji', 'Bhurji'], ['paneer_tikka', 'Tikka'], ['paneer_mutter', 'Mutter curry'], ['paneer_butter_masala', 'Butter masala']] },
+  { id: 'f_egg', name: 'Egg', members: [['egg_boiled', 'Boiled'], ['egg_omelette', 'Omelette (per egg)'], ['omelette2_plain', '2-egg omelette'], ['omelette2_veg', '2-egg omelette + veg'], ['egg_curry', 'Curry'], ['egg_white', 'Egg white']] },
+  { id: 'f_chapati', name: 'Chapati / roti', members: [['roti', 'Chapati, no oil'], ['chapati_oil', 'Chapati, with oil'], ['bajra_roti', 'Bajra roti']], sides: [['dal', 1], ['mixed_veg', 1], ['paneer_butter_masala', 1], ['curd', 1], ['ghee', 1]] },
+  { id: 'f_rice', name: 'Rice', members: [['rice', 'White rice'], ['pulao', 'Pulao'], ['curd_rice', 'Curd rice']], sides: [['dal', 1], ['sambar', 1], ['rasam', 1], ['curd', 1], ['ghee', 1]] },
+  { id: 'f_biryani', name: 'Biryani', members: [['biryani_veg', 'Veg'], ['biryani_chicken', 'Chicken']], sides: [['raita', 1]] },
+  { id: 'f_fried_rice', name: 'Fried rice', members: [['fried_rice_veg', 'Veg'], ['fried_rice_egg', 'Egg'], ['fried_rice_chicken', 'Chicken']] },
+  { id: 'f_noodles', name: 'Noodles', members: [['noodles_veg', 'Veg'], ['noodles_egg', 'Egg'], ['noodles_chicken', 'Chicken'], ['maggi', 'Maggi']] },
+  { id: 'f_curd', name: 'Curd', members: [['curd', 'Plain'], ['raita', 'Raita']] },
+  { id: 'f_chicken', name: 'Chicken', members: [['chicken', 'Grilled / boiled'], ['chicken_curry', 'Curry']] },
+  { id: 'f_mushroom', name: 'Mushroom', members: [['mushroom_boiled', 'Boiled'], ['mushroom_sauteed', 'Sautéed'], ['mushroom_curry', 'Curry']] },
+  { id: 'f_corn', name: 'Sweet corn', members: [['corn_boiled', 'Boiled'], ['corn_sauteed', 'Sautéed']] },
+  { id: 'f_cabbage', name: 'Cabbage', members: [['cabbage', 'Raw leaf'], ['cabbage_curry', 'Curry']] },
+  { id: 'f_drumstick', name: 'Drumstick', members: [['drumstick_curry', 'Curry'], ['drumstick_fry', 'Fry']] },
+  { id: 'f_coffee', name: 'Coffee / tea', members: [['coffee_milk', 'Coffee, milk, no sugar'], ['coffee_black', 'Coffee, black'], ['coffee_milk_sugar', 'Coffee, milk + sugar'], ['tea_milk', 'Tea, milk, no sugar']] },
+  { id: 'f_soda', name: 'Soda', members: [['soda_plain', 'Plain'], ['soda_lemon', 'Lemon, salted']] },
+  { id: 'f_popcorn', name: 'Popcorn', members: [['popcorn_salt', 'Salted'], ['popcorn_butter', 'Butter'], ['popcorn_cheese', 'Cheese']] },
+  { id: 'f_chutney', name: 'Chutney', members: [['coconut_chutney', 'Coconut'], ['groundnut_chutney', 'Groundnut']] },
+  { id: 'f_jam', name: 'Jam', members: [['jam_mix', 'Mixed fruit'], ['jam_raspberry', 'Raspberry']] },
+];
+export const FAMILY_OF = Object.fromEntries(FAMILIES.flatMap(fm => fm.members.map(([id]) => [id, fm])));
 
 // Older versions counted these foods in a different serving size (grams per serving then).
 // Used once to convert existing log entries so the grams eaten stay the same.
