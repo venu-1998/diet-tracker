@@ -1,6 +1,6 @@
 // Builds a day's food plan from the foods you have, aiming for a calorie
 // target, a protein target, and then filling vitamin/mineral gaps where it can.
-import { nutrientsFor, sumItems, analyse } from './nutrition.js';
+import { nutrientsFor, sumItems, analyse } from './nutrition.js?v=5';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -97,17 +97,34 @@ export function makePlan({ foods, pantryIds, mode, kcalTarget, proteinTarget, di
 
   const slackHi = 75;
 
-  // 1. Reach protein, cheapest protein-per-calorie first
-  for (let guard = 0; guard < 40; guard++) {
+  // Lean protein you have (egg whites, whey) joins only when needed
+  const lean = avail.filter(f => f.group === 'eggwhite' || f.id === 'whey');
+  // Free up calories by cutting the least protein-dense other food by one step
+  // (only if it gives less protein per calorie than `ratio`, the protein food we want more of)
+  const makeRoom = ratio => {
+    const x = chosen
+      .map(it => { const f = byId[it.foodId]; const d = nutrientsFor(f, f.plan.step); return { it, f, d, r: d.protein / Math.max(d.kcal, 1) }; })
+      .filter(x => x.f.cat !== 'protein' && x.d.kcal > 15 && x.r < ratio * 0.6)
+      .filter(x => x.it.qty - x.f.plan.step >= Math.max(x.f.plan.min, x.f.plan.step) - 1e-9 || ['drink', 'fruit', 'seed', 'veg'].includes(x.f.cat))
+      .sort((a, b) => a.r - b.r)[0];
+    if (!x) return false;
+    if (x.it.qty - x.f.plan.step >= Math.max(x.f.plan.min, x.f.plan.step) - 1e-9) x.it.qty -= x.f.plan.step;
+    else chosen.splice(chosen.indexOf(x.it), 1);
+    return true;
+  };
+
+  // 1. Reach protein, best protein-per-calorie first; trim low-protein foods to make room
+  for (let guard = 0; guard < 80; guard++) {
     const t = total();
     if (t.protein >= proteinTarget) break;
-    const cands = chosen
+    lean.forEach(f => { if (t.protein < proteinTarget - 10) add(f, f.plan.min || f.plan.step); });
+    const all = chosen
       .filter(it => ['protein', 'curry'].includes(byId[it.foodId].cat) && canUp(it))
       .map(it => { const d = delta(it, byId[it.foodId].plan.step); return { it, d, ratio: d.protein / Math.max(d.kcal, 1) }; })
-      .filter(x => t.kcal + x.d.kcal <= kcalTarget + slackHi)
       .sort((a, b) => b.ratio - a.ratio);
-    if (!cands.length) break;
-    cands[0].it.qty += byId[cands[0].it.foodId].plan.step;
+    const fits = all.filter(x => t.kcal + x.d.kcal <= kcalTarget + slackHi);
+    if (fits.length) { fits[0].it.qty += byId[fits[0].it.foodId].plan.step; continue; }
+    if (!all.length || !makeRoom(all[0].ratio)) break;
   }
 
   // 2. Fill remaining calories: carbs, curry, veg, then protein (round robin)
