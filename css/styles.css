@@ -327,9 +327,15 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .qty-chip.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 600; }
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: .9rem 0 .6rem; }
 .stepper .btn { min-width: 48px; min-height: 48px; font-size: 1.3rem; border-radius: 14px; }
-.stepper-val { text-align: center; display: flex; flex-direction: column; }
-.stepper-val output { font-size: 1.4rem; font-weight: 700; }
-.qd-macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; background: var(--page); border-radius: 12px; padding: .6rem; text-align: center; }
+.stepper-val { flex: 1; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .2rem; }
+.qty-entry { display: flex; gap: .4rem; width: 100%; max-width: 260px; }
+.qty-entry input { flex: 1.2; font-size: 1.3rem; font-weight: 700; text-align: center; min-height: 48px; padding: .3rem .4rem; }
+.qty-entry select { flex: 1; min-height: 48px; font-weight: 600; }
+.qd-result { background: var(--page); border-radius: 12px; padding: .7rem .6rem .6rem; text-align: center; min-height: 96px; }
+.qd-kcal { margin-bottom: .45rem; color: var(--ink-2); font-size: .95rem; }
+.qd-kcal strong { font-size: 1.9rem; color: var(--ink); font-variant-numeric: tabular-nums; margin-right: .2rem; }
+.qd-empty { margin: 1.4rem 0 0; }
+.qd-macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; text-align: center; }
 .qd-macros strong { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .qd-macros span { font-size: .75rem; color: var(--ink-2); }
 .meal-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: 1rem; }
@@ -339,6 +345,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .meal-chips input:checked + span { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
 .meal-chips input:focus-visible + span { outline: 2px solid var(--series); outline-offset: 2px; }
 .btn.wide { width: 100%; min-height: 48px; font-size: 1rem; }
+.btn.primary[disabled] { opacity: .45; }
 
 /* ---------- misc ---------- */
 .foot { color: var(--ink-2); font-size: .8rem; padding-top: 0; }
