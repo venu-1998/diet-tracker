@@ -86,7 +86,10 @@ export function bmiLabel(b) {
   return 'Obesity class III';
 }
 
-// Mifflin–St Jeor
+// Mifflin–St Jeor.
+// floor: the lowest any day's target may go (1500 men / 1200 women without a doctor).
+// softFloor: 75 % of BMR, the usual "don't go below" line for the goal-based target.
+// A daily limit (profile.kcalCap) the person sets can go under softFloor, never under floor.
 export function energy(profile, kg) {
   const age = ageOf(profile);
   if (!profile || !kg || !age || !profile.heightCm) return null;
@@ -94,15 +97,19 @@ export function energy(profile, kg) {
   const bmr = 10 * kg + 6.25 * profile.heightCm - 5 * age + (male ? 5 : -161);
   const tdee = bmr * Number(profile.activity || 1.2);
   const deficit = Number(profile.deficit ?? 750);
-  const floor = Math.max(male ? 1500 : 1200, Math.round(bmr * 0.75 / 50) * 50);
+  const floor = male ? 1500 : 1200;
+  const softFloor = Math.max(floor, Math.round(bmr * 0.75 / 50) * 50);
   let target = Math.round((tdee - deficit) / 50) * 50;
-  const floored = target < floor;
-  if (floored) target = floor;
+  const floored = target < softFloor;
+  if (floored) target = softFloor;
+  const cap = Number(profile.kcalCap) || 0;
+  const capped = cap > 0 && target > cap;
+  if (capped) target = Math.max(cap, floor);
   // Protein: based on the weight you would have at BMI 25 (a sensible reference for larger bodies).
   const refKg = Math.min(kg, 25 * (profile.heightCm / 100) ** 2);
   const proteinMin = Math.round(1.2 * refKg);
   const proteinIdeal = Math.round(1.7 * refKg);
-  return { bmr: Math.round(bmr), tdee: Math.round(tdee), target, floor, floored, proteinMin, proteinIdeal };
+  return { bmr: Math.round(bmr), tdee: Math.round(tdee), target, floor, softFloor, floored: floored && !capped, capped, proteinMin, proteinIdeal };
 }
 
 // Daily targets (US NIH Dietary Reference Intakes, adults).
@@ -171,7 +178,8 @@ export function analyse(totals, tgt, foods, pantryIds) {
       .map(f => ({ f, per: nutrientsFor(f, 1)[g.key] || 0, kcal: nutrientsFor(f, 1).kcal || 1 }))
       .filter(x => x.per >= g.target * 0.04) // skip foods that barely contribute
       // value per serving, lightly penalised by calories so oil and nuts don't dominate
-      .map(x => ({ ...x, score: (x.per / g.target) / Math.sqrt(Math.max(x.kcal, 20) / 100) }))
+      // cheaper everyday foods rank higher (cost 1 = ₹, 2 = ₹₹, 3 = ₹₹₹)
+      .map(x => ({ ...x, score: (x.per / g.target) / Math.sqrt(Math.max(x.kcal, 20) / 100) / (1 + 0.4 * ((x.f.cost || 1) - 1)) }))
       .sort((a, b) => b.score - a.score);
     g.fromPantry = ranked.filter(x => pantry.has(x.f.id)).slice(0, 3);
     g.toAdd = ranked.filter(x => !pantry.has(x.f.id)).slice(0, 3);
